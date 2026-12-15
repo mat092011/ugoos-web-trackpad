@@ -25,8 +25,10 @@ final class PhotoSwipe {
                 prefs.getFloat("toX", 0), prefs.getFloat("toY", 0), prefs.getInt("duration", 215));
     }
 
-    void draw(Path path, int[] origin, int width, int height) {
-        path.moveTo(origin[0] + fromX * (width - 1), origin[1] + fromY * (height - 1));
-        path.lineTo(origin[0] + toX * (width - 1), origin[1] + toY * (height - 1));
+    void draw(Path path, int[] origin, int width, int height, boolean reverse) {
+        path.moveTo(origin[0] + (reverse ? toX : fromX) * (width - 1),
+                origin[1] + (reverse ? toY : fromY) * (height - 1));
+        path.lineTo(origin[0] + (reverse ? fromX : toX) * (width - 1),
+                origin[1] + (reverse ? fromY : toY) * (height - 1));
     }
 }

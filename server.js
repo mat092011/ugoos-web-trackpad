@@ -11,11 +11,23 @@ import { FakeAdapter } from './fake-adapter.js';
 const assets = new Map([
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+  ['/manrope.woff2', 'manrope.woff2', 'font/woff2'],
+  ['/manrope-bold.woff2', 'manrope-bold.woff2', 'font/woff2'],
+  ['/manrope-extra.woff2', 'manrope-extra.woff2', 'font/woff2'],
   ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+  ['/receiver.css', 'receiver.css', 'text/css; charset=utf-8'],
+  ['/receiver.js', 'receiver.js', 'text/javascript; charset=utf-8'],
+  ['/connection.js', 'connection.js', 'text/javascript; charset=utf-8'],
+  ['/controls.js', 'controls.js', 'text/javascript; charset=utf-8'],
+  ['/touch-gestures.js', 'touch-gestures.js', 'text/javascript; charset=utf-8'],
   ['/tv', 'tv.html', 'text/html; charset=utf-8'],
   ['/tv.js', 'tv.js', 'text/javascript; charset=utf-8'],
   ['/tv.css', 'tv.css', 'text/css; charset=utf-8'],
-].map(([path, file, type]) => [path, { type, data: readFileSync(new URL('./web/' + file, import.meta.url)) }]));
+].map(([path, file, type]) => {
+  const data = readFileSync(new URL('./web/' + file, import.meta.url), type === 'font/woff2' ? null : 'utf8');
+  // The APK serves this same page directly. Only the simulator has pairing and an event log.
+  return [path, { type, data: path === '/' ? data.replace('data-mode="tv"', 'data-mode="preview"') : data }];
+}));
 
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -85,17 +97,41 @@ export function createTrackpadServer(adapter = new FakeAdapter()) {
       }
 
       const readEvents = req.method === 'GET' && req.url === '/api/events';
+      const readStatus = req.method === 'GET' && req.url === '/api/status';
       const move = req.method === 'POST' && req.url === '/api/move';
-      if (!readEvents && !move) return json(res, 404, { error: 'Unknown route.' });
+      const input = req.method === 'POST' && req.url.startsWith('/api/input/');
+      const unpair = req.method === 'POST' && req.url === '/api/unpair';
+      if (!readEvents && !readStatus && !move && !input && !unpair) return json(res, 404, { error: 'Unknown route.' });
+      if (readStatus && !device) {
+        res.writeHead(204);
+        return res.end();
+      }
       if (!device) return json(res, 403, { error: 'Pair this browser first.' });
+      if (input || unpair) {
+        if (req.headers['x-trackpad'] !== '1') return json(res, 403, { error: 'Use the trackpad page.' });
+        if (req.headers['transfer-encoding'] || (req.headers['content-length'] ?? '0') !== '0') {
+          return json(res, 400, { error: 'Send a bodyless command.' });
+        }
+      }
+      if (unpair) {
+        paired.delete(token);
+        res.writeHead(204, { 'Set-Cookie': 'ugoos_pair=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0' });
+        return res.end();
+      }
+      res.setHeader('X-Trackpad-Device', device);
+      if (input || readStatus) {
+        const code = input ? adapter.command(device, req.url.slice('/api/input/'.length)) : 204;
+        if (code === 204) res.setHeader('X-Trackpad-State', adapter.state());
+        res.writeHead(code);
+        return res.end();
+      }
       if (readEvents) return json(res, 200, { device, events: adapter.recent() });
 
       const command = await readCommand(req);
       if (Object.keys(command).length !== 2 || !validDelta(command.dx) || !validDelta(command.dy)) {
         throw new InputError(400, 'Send integer dx and dy between -32767 and 32767.');
       }
-      adapter.move(device, command.dx, command.dy);
-      res.writeHead(204);
+      res.writeHead(adapter.move(device, command.dx, command.dy) ?? 204);
       res.end();
     } catch (error) {
       if (error instanceof InputError) return json(res, error.status, { error: error.message });

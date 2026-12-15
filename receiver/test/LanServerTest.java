@@ -24,16 +24,46 @@ public final class LanServerTest {
         if (status != expected) throw new AssertionError(command + " returned " + status + ", expected " + expected);
     }
 
+    private static void checkText(String url, String origin, String contentType, byte[] data, int expected) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url + "/input/text"))
+                .header("Origin", origin).header("X-Trackpad", "1").header("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(data)).build();
+        HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() != expected || response.body().length != 0) {
+            throw new AssertionError("Unexpected text response " + response.statusCode());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         List<String> recorded = Collections.synchronizedList(new ArrayList<>());
         AtomicReference<String> alias = new AtomicReference<>("ugoos.local");
-        try (LanServer server = new LanServer(InetAddress.getByName("127.0.0.1"), 0, Collections.singletonMap("/", new byte[0]),
-                (source, type, id, x, y) -> { recorded.add(type + "/" + id + "/" + x + "/" + y); return 204; }, alias::get)) {
+        LanServer.Input input = new LanServer.Input() {
+            @Override public int apply(LanServer source, String type, String id, int x, int y) {
+                recorded.add(type + "/" + id + "/" + x + "/" + y);
+                return 204;
+            }
+            @Override public int keyboard(LanServer source, String action, String text) {
+                recorded.add(action + "/" + text);
+                return 204;
+            }
+            @Override public String state() { return "2500,7500,on,custom"; }
+        };
+        try (LanServer server = new LanServer(InetAddress.getByName("127.0.0.1"), 0,
+                java.util.Map.of("/", new byte[0], "/manrope.woff2", new byte[]{1, 2}), input, alias::get)) {
             server.start();
             String url = server.url();
             List<String> expected = new ArrayList<>();
-            for (String key : List.of("tap", "back", "home", "left", "right", "up", "down", "ok",
-                    "volume-up", "volume-down", "next-video", "next-photo", "next-photo", "next-video")) {
+            HttpResponse<Void> status = client.send(HttpRequest.newBuilder(URI.create(url + "/status")).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            if (status.statusCode() != 204 || !status.headers().firstValue("X-Trackpad-State").orElse("").equals(input.state())) {
+                throw new AssertionError("Missing or incorrect pointer state");
+            }
+            HttpResponse<Void> font = client.send(HttpRequest.newBuilder(URI.create(url + "/manrope.woff2")).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            if (!font.headers().firstValue("Content-Type").orElse("").equals("font/woff2")) throw new AssertionError("Font type");
+            for (String key : List.of("tap", "long-press", "center", "back", "home", "left", "right", "up", "down", "ok",
+                    "volume-up", "volume-down", "mute", "play-pause", "next-track", "previous-track",
+                    "next-video", "next-photo", "previous-photo", "previous-video", "reset-photo")) {
                 check(url, key, url, 204);
                 expected.add(key + "/null/0/0");
             }
@@ -42,14 +72,35 @@ public final class LanServerTest {
                 check(url, "drag/" + id + "/" + segment, url, 204);
             }
             expected.addAll(List.of("start/" + id + "/0/0", "move/" + id + "/24/-5", "hold/" + id + "/0/0", "end/" + id + "/0/0", "save-photo/" + id + "/0/0"));
-            for (String bad : List.of("next-video/2", "next-photo/2", "key/99", "drag/x/start", "drag/" + id + "/move/1.5/3", "drag/" + id + "/move/99999/0")) {
+            check(url, "move/-9999/9999", url, 204);
+            check(url, "scroll/-82", url, 204);
+            expected.addAll(List.of("move/null/-9999/9999", "scroll/null/0/-82"));
+            for (String bad : List.of("next-video/2", "next-photo/2", "key/99", "drag/x/start", "drag/" + id + "/move/1.5/3",
+                    "drag/" + id + "/move/99999/0", "text", "text/hello", "move/40000/10", "scroll/3.5", "mute/5")) {
                 check(url, bad, url, 400);
+            }
+            String sample = "K\u00f6ln \u65e5\u672c\u8a9e \ud83c\udfb5";
+            byte[] data = sample.getBytes(StandardCharsets.UTF_8);
+            checkText(url, url, "text/plain;charset=UTF-8", data, 204);
+            expected.add("text/" + sample);
+            check(url, "enter", url, 204);
+            check(url, "backspace", url, 204);
+            check(url, "enter/2", url, 400);
+            check(url, "backspace", "http://example.invalid", 403);
+            expected.addAll(List.of("enter/null", "backspace/null"));
+            checkText(url, "http://example.invalid", "text/plain", data, 403);
+            checkText(url, url, "application/json", data, 400);
+            checkText(url, url, "text/plain;charset=latin1", data, 400);
+            checkText(url, url, "text/plain", new byte[]{(byte) 0xC3, 0x28}, 400);
+            for (String bad : List.of("", "   ", "a\nb", "a\rb", "a\u0000b", "a\u2028b", "a".repeat(257), "a".repeat(1025))) {
+                checkText(url, url, "text/plain", bad.getBytes(StandardCharsets.UTF_8), 400);
             }
             check(url, "home", "http://example.invalid", 403);
             check(url, "next-photo", "http://example.invalid", 403);
             URI bound = URI.create(url);
             String named = URI.create(server.namedUrl()).getAuthority();
             viaHost(bound, "GET /", named, "", 200);
+            viaHost(bound, "POST /input/text", named, "", 403);
             viaHost(bound, "POST /input/tap", named, "http://" + named, 204);
             expected.add("tap/null/0/0");
             viaHost(bound, "POST /input/tap", named, url, 403);

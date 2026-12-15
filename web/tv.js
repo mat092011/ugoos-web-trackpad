@@ -1,8 +1,8 @@
 const get = id => document.getElementById(id);
-for (const id of ['a', 'b']) {
+const counts = { a: 0, b: 0 };
+for (const id of Object.keys(counts)) {
   const button = get(id);
   const name = 'Target ' + id.toUpperCase();
-  let count = 0;
   let source;
   button.addEventListener('pointermove', event => {
     if (event.pointerType === 'mouse' && event.buttons === 0) get('hover').textContent = name;
@@ -12,7 +12,7 @@ for (const id of ['a', 'b']) {
   button.addEventListener('click', event => {
     const kind = event.detail === 0 ? 'key / other' : event.pointerType || source || 'pointer';
     get('activation').textContent = name + ' · ' + kind;
-    button.textContent = name + ' · ' + (++count);
+    button.textContent = name + ' · ' + (++counts[id]);
     source = undefined;
   });
 }
@@ -32,3 +32,15 @@ list.addEventListener('wheel', event => {
 list.addEventListener('scroll', () => {
   get('position').textContent = Math.round(list.scrollTop) + ' px';
 }, { passive: true });
+
+get('reset').addEventListener('click', () => {
+  for (const id of Object.keys(counts)) {
+    counts[id] = 0;
+    get(id).textContent = 'Target ' + id.toUpperCase() + ' · 0';
+  }
+  down = up = list.scrollTop = 0;
+  get('wheel').textContent = 'Down 0 · Up 0';
+  get('position').textContent = '0 px';
+  get('hover').textContent = get('activation').textContent = 'Waiting';
+  get('typing').value = '';
+});

@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Wi-Fi Trackpad</string>
-    <string name="service_description">Draw a pointer and send taps and swipes when someone uses the trackpad page on your home network. Open Wi-Fi Trackpad to see the address or stop sharing.</string>
+    <string name="service_description">Let devices on your home network control the pointer, navigation, volume and playback. Open Wi-Fi Trackpad to scan the QR code, manage optional phone typing or stop sharing.</string>
 </resources>

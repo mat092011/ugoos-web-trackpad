@@ -1,6 +1,7 @@
 package local.trackpad.tv;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -10,9 +11,13 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import java.io.ByteArrayOutputStream;
@@ -28,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-public final class PointerService extends AccessibilityService {
+public final class PointerService extends AccessibilityService implements LanServer.Input {
     static PointerService current;
     String status = "Waiting for the home network…";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -43,7 +48,8 @@ public final class PointerService extends AccessibilityService {
     private InetAddress desiredAddress;
     private Network desiredNetwork;
     private int generation;
-    private PointerView pointer;
+    private volatile PointerView pointer;
+    private volatile boolean typingEnabled;
     private final Runnable networkCheck = new Runnable() {
         public void run() {
             if (current != PointerService.this || !sharing()) return;
@@ -67,9 +73,38 @@ public final class PointerService extends AccessibilityService {
 
     void setSharing(boolean enabled) {
         getSharedPreferences("receiver", MODE_PRIVATE).edit().putBoolean("sharing", enabled).apply();
+        updateTyping();
         main.removeCallbacks(networkCheck);
         if (enabled) networkCheck.run();
         else { stopListener(); status = "Sharing is stopped."; }
+    }
+
+    boolean typingAllowed() {
+        return getSharedPreferences("receiver", MODE_PRIVATE).getBoolean("typing", false);
+    }
+
+    void setTyping(boolean enabled) {
+        getSharedPreferences("receiver", MODE_PRIVATE).edit().putBoolean("typing", enabled).apply();
+        updateTyping();
+    }
+
+    private void updateTyping() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        boolean enable = sharing() && typingAllowed();
+        AccessibilityServiceInfo info = getServiceInfo();
+        int previous = info.flags;
+        if (enable) info.flags |= AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR;
+        else info.flags &= ~AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR;
+        if (info.flags != previous) setServiceInfo(info);
+        typingEnabled = enable;
+    }
+
+    @Override public String state() {
+        PointerView view = pointer;
+        String position = view == null ? "5000,5000" : view.position;
+        String keyboard = Build.VERSION.SDK_INT < 33 ? "unsupported" : typingEnabled ? "on" : "off";
+        boolean custom = getSharedPreferences("photoSwipe", MODE_PRIVATE).contains("duration");
+        return position + "," + keyboard + "," + (custom ? "custom" : "default");
     }
 
     private InetAddress lanAddress(ConnectivityManager cm, Network network, NetworkCapabilities caps) {
@@ -86,12 +121,12 @@ public final class PointerService extends AccessibilityService {
     private Map<String, byte[]> readAssets() throws IOException {
         Map<String, byte[]> files = new HashMap<>();
         for (String name : getAssets().list("")) {
-            if (!(name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css"))) continue;
+            if (!(name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".woff2"))) continue;
             try (InputStream in = getAssets().open(name)) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buffer = new byte[4096];
                 for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
-                String path = name.equals("receiver.html") ? "/" : name.equals("tv.html") ? "/tv" : "/" + name;
+                String path = name.equals("index.html") ? "/" : name.equals("tv.html") ? "/tv" : "/" + name;
                 files.put(path, out.toByteArray());
             }
         }
@@ -119,9 +154,9 @@ public final class PointerService extends AccessibilityService {
         starter.execute(() -> {
             try {
                 Map<String, byte[]> assets = readAssets();
-                LanServer next = new LanServer(ip, LanServer.PORT, assets, this::input, name::hostname);
+                LanServer next = new LanServer(ip, LanServer.PORT, assets, this, name::hostname);
                 LanServer optional;
-                try { optional = new LanServer(ip, 80, assets, this::input, name::hostname); }
+                try { optional = new LanServer(ip, 80, assets, this, name::hostname); }
                 catch (IOException ignored) { optional = null; } // Firmware may reserve port 80.
                 LanServer plainHttp = optional;
                 main.post(() -> {
@@ -167,8 +202,14 @@ public final class PointerService extends AccessibilityService {
 
     private static final class Reply {
         final CountDownLatch done = new CountDownLatch(1);
+        final long deadline = SystemClock.elapsedRealtime() + 3000;
         volatile int code = 503;
         void finish(int value) { code = value; done.countDown(); }
+        boolean expired() { return SystemClock.elapsedRealtime() >= deadline; }
+        int await() {
+            try { return done.await(3, TimeUnit.SECONDS) ? code : 503; }
+            catch (InterruptedException ex) { Thread.currentThread().interrupt(); return 503; }
+        }
     }
 
     private static final class PendingGesture {
@@ -177,12 +218,25 @@ public final class PointerService extends AccessibilityService {
         PendingGesture(GestureDescription description, Reply reply) { this.description = description; this.reply = reply; }
     }
 
-    // Each HTTP worker waits for Android to acknowledge its gesture. Moves and
-    // gesture snapshots share the main thread; multiple phones share one pointer.
-    private int input(LanServer source, String type, String dragId, int dx, int dy) {
+    @Override public int keyboard(LanServer source, String action, String text) {
         Reply reply = new Reply();
         main.post(() -> {
-            if ((server != source && shortServer != source) || pointer == null || pointer.getWidth() == 0) { reply.finish(503); return; }
+            if ((server != source && shortServer != source) || reply.expired()) { reply.finish(503); return; }
+            if (Build.VERSION.SDK_INT < 33 || !typingEnabled) { reply.finish(422); return; }
+            if (drag.active() || active != null) { reply.finish(409); return; }
+            try { reply.finish(PhoneKeyboard.send(this, action, text)); }
+            catch (SecurityException | IllegalStateException ex) { reply.finish(422); }
+        });
+        return reply.await();
+    }
+
+    // Each HTTP worker waits for Android to acknowledge its gesture. Moves and
+    // gesture snapshots share the main thread; multiple phones share one pointer.
+    @Override public int apply(LanServer source, String type, String dragId, int dx, int dy) {
+        Reply reply = new Reply();
+        main.post(() -> {
+            if ((server != source && shortServer != source) || pointer == null || pointer.getWidth() == 0
+                    || reply.expired()) { reply.finish(503); return; }
             if (dragId != null) {
                 if (active != null) { reply.finish(409); return; }
                 drag.input(dragId, type, dx, dy, pointer, reply::finish);
@@ -191,42 +245,43 @@ public final class PointerService extends AccessibilityService {
             if (drag.active()) { reply.finish(409); return; }
             int systemAction = systemAction(type);
             if (systemAction != 0) { reply.finish(performGlobalAction(systemAction) ? 204 : 422); return; }
-            if (type.equals("volume-up") || type.equals("volume-down")) {
-                AudioManager audio = getSystemService(AudioManager.class);
-                if (audio.isVolumeFixed()) { reply.finish(422); return; }
-                try {
-                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, type.equals("volume-up") ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-                    reply.finish(204);
-                } catch (SecurityException ex) { reply.finish(422); }
+            if (type.equals("reset-photo")) {
+                getSharedPreferences("photoSwipe", MODE_PRIVATE).edit().clear().apply();
+                reply.finish(204);
                 return;
             }
+            int audio = audioAction(type);
+            if (audio != 0) { reply.finish(audio); return; }
             if (type.equals("scroll") && dy == 0) { reply.finish(204); return; }
-            boolean nextPost = type.equals("next-video");
-            boolean nextPhoto = type.equals("next-photo");
-            if (!nextPost && !nextPhoto) pointer.showUntilIdle();
+            boolean post = type.equals("next-video") || type.equals("previous-video");
+            boolean photo = type.equals("next-photo") || type.equals("previous-photo");
+            if (!post && !photo) pointer.showUntilIdle();
             if (type.equals("move")) { pointer.move(dx, dy); reply.finish(204); return; }
+            if (type.equals("center")) { pointer.center(); reply.finish(204); return; }
             int[] origin = new int[2];
             pointer.getLocationOnScreen(origin);
             float x = origin[0] + pointer.x;
             float y = origin[1] + pointer.y;
             Path path = new Path();
-            int duration = 65;
-            if (nextPost || nextPhoto) {
+            int duration = type.equals("long-press") ? Math.min(2300, ViewConfiguration.getLongPressTimeout() + 180) : 65;
+            if (post || photo) {
+                boolean reverse = type.startsWith("previous-");
                 float center = origin[0] + pointer.getWidth() * 0.5f;
                 duration = 215;
-                PhotoSwipe saved = nextPhoto ? PhotoSwipe.load(getSharedPreferences("photoSwipe", MODE_PRIVATE)) : null;
+                PhotoSwipe saved = photo ? PhotoSwipe.load(getSharedPreferences("photoSwipe", MODE_PRIVATE)) : null;
                 if (saved != null) {
-                    saved.draw(path, origin, pointer.getWidth(), pointer.getHeight());
+                    saved.draw(path, origin, pointer.getWidth(), pointer.getHeight(), reverse);
                     duration = saved.duration;
-                } else if (nextPhoto) {
+                } else if (photo) {
                     // Keep both ends inside a portrait carousel on a landscape display.
                     float halfSpan = Math.min(pointer.getWidth() * 0.30f, pointer.getHeight() * 0.20f);
+                    if (reverse) halfSpan = -halfSpan;
                     float row = origin[1] + pointer.getHeight() * 0.45f;
                     path.moveTo(center + halfSpan, row);
                     path.lineTo(center - halfSpan, row);
                 } else {
-                    path.moveTo(center, origin[1] + pointer.getHeight() * 0.78f);
-                    path.lineTo(center, origin[1] + pointer.getHeight() * 0.22f);
+                    path.moveTo(center, origin[1] + pointer.getHeight() * (reverse ? 0.22f : 0.78f));
+                    path.lineTo(center, origin[1] + pointer.getHeight() * (reverse ? 0.78f : 0.22f));
                 }
             } else if (type.equals("scroll")) {
                 float distance = Math.min(pointer.getHeight() * 0.35f, Math.max(32 * pointer.scale(), Math.abs(dy) * pointer.scale()));
@@ -236,16 +291,40 @@ public final class PointerService extends AccessibilityService {
                 path.moveTo(x, end - delta);
                 path.lineTo(x, end);
                 duration = 190;
-            } else {
+            } else if (type.equals("tap") || type.equals("long-press")) {
                 path.moveTo(x, y);
-            }
+            } else { reply.finish(400); return; }
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(path, 0, duration)).build();
             gestures.add(new PendingGesture(gesture, reply));
             dispatchNext();
         });
-        try { return reply.done.await(3, TimeUnit.SECONDS) ? reply.code : 503; }
-        catch (InterruptedException ex) { Thread.currentThread().interrupt(); return 503; }
+        return reply.await();
+    }
+
+    private int audioAction(String type) {
+        int key = 0, adjustment = 0;
+        switch (type) {
+            case "play-pause": key = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+            case "previous-track": key = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
+            case "next-track": key = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case "volume-up": adjustment = AudioManager.ADJUST_RAISE; break;
+            case "volume-down": adjustment = AudioManager.ADJUST_LOWER; break;
+            case "mute": adjustment = AudioManager.ADJUST_TOGGLE_MUTE; break;
+            default: return 0;
+        }
+        AudioManager audio = getSystemService(AudioManager.class);
+        try {
+            if (key != 0) {
+                KeyEvent down = new KeyEvent(KeyEvent.ACTION_DOWN, key);
+                audio.dispatchMediaKeyEvent(down);
+                audio.dispatchMediaKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP));
+            } else {
+                if (audio.isVolumeFixed()) return 422;
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjustment, AudioManager.FLAG_SHOW_UI);
+            }
+            return 204;
+        } catch (SecurityException ex) { return 422; }
     }
 
     private static int systemAction(String type) {
@@ -264,6 +343,7 @@ public final class PointerService extends AccessibilityService {
     private void dispatchNext() {
         if (active != null || gestures.isEmpty()) return;
         PendingGesture item = gestures.remove();
+        if (item.reply.expired()) { item.reply.finish(503); dispatchNext(); return; }
         active = item;
         GestureResultCallback callback = new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) { finishGesture(item, 204); }

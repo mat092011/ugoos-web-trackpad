@@ -1,5 +1,6 @@
 {
   "name": "ugoos-web-trackpad",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

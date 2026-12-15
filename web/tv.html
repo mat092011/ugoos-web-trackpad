@@ -11,8 +11,11 @@
 </head>
 <body>
   <main class="shell tv">
-    <h1>TV input check</h1>
-    <p>Move the TV’s cursor over both targets without pressing a button. Aim at each target and click once. Then scroll down and back up inside the list.</p>
+    <header>
+      <h1>TV input check</h1>
+      <button id="reset" type="button">Reset</button>
+    </header>
+    <p>Move to each target and click once. Then scroll down and back up in the list.</p>
     <div class="targets">
       <button type="button" id="a">Target A · 0</button>
       <button type="button" id="b">Target B · 0</button>
@@ -24,7 +27,9 @@
       <div><dt>List position</dt><dd id="position">0 px</dd></div>
     </dl>
     <div id="scroll-list" tabindex="0" role="region" aria-label="Scroll test list"></div>
-    <p>Check cursor visibility by eye on the TV. Reload the page to clear the counters for the next input method.</p>
+    <label for="typing">Phone typing test</label>
+    <input id="typing" type="text" maxlength="256" placeholder="Select this field, then send text from your phone." autocomplete="off" spellcheck="false">
+    <p class="hint">Touch gestures can scroll without wheel events. Results stay on this page.</p>
   </main>
 </body>
 </html>

@@ -41,17 +41,21 @@ function MavenJar([string]$path, [string]$sha256) {
 try {
     $jmdns = MavenJar 'org/jmdns/jmdns/3.6.5/jmdns-3.6.5.jar' 'D20CFF6EE19A30C0F3AD7C0A0FE74652F0D0D7293E987D726989CDEF66AE08AF'
     $slf4j = MavenJar 'org/slf4j/slf4j-api/2.0.7/slf4j-api-2.0.7.jar' '5D6298B93A1905C32CDA6478808AC14C2D4A47E91535E53C41F7FEEB85D946F4'
-    Copy-Item -LiteralPath "$PSScriptRoot\licenses" -Destination "$stage\assets" -Recurse
-    foreach ($name in 'receiver.html','receiver.js','receiver.css','touch-gestures.js','style.css','tv.html','tv.css','tv.js') {
+    $qr = MavenJar 'io/nayuki/qrcodegen/1.8.0/qrcodegen-1.8.0.jar' '1D1AEF3CAEA19387E7DD8034835054BAB83DB57A02B69CFC6DBC849746F0BE21'
+    foreach ($name in 'index.html','receiver.js','receiver.css','touch-gestures.js','controls.js','connection.js','style.css',
+            'manrope.woff2','manrope-bold.woff2','manrope-extra.woff2','tv.html','tv.css','tv.js') {
         Copy-Item -LiteralPath (Join-Path $web $name) -Destination "$stage\assets"
     }
     Run "$tools\aapt2.exe" @('compile','--dir',"$PSScriptRoot\res",'-o',"$stage\res.zip")
     Run "$tools\aapt2.exe" @('link','-o',"$stage\base.apk",'-I',$androidJar,'--manifest',"$PSScriptRoot\AndroidManifest.xml",'-A',"$stage\assets","$stage\res.zip")
     $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src" -Filter '*.java' | ForEach-Object FullName)
-    Run "$javaBin\javac.exe" (@('-encoding','UTF-8','--release','8','-classpath',"$androidJar;$jmdns;$slf4j",'-d',"$stage\classes") + $sources)
+    Run "$javaBin\javac.exe" (@('-encoding','UTF-8','--release','8','-classpath',"$androidJar;$jmdns;$slf4j;$qr",'-d',"$stage\classes") + $sources)
     Run "$javaBin\jar.exe" @('cf',"$stage\classes.jar",'-C',"$stage\classes",'.')
-    Run "$tools\d8.bat" @('--release','--min-api','30','--lib',$androidJar,'--output',"$stage\dex","$stage\classes.jar",$jmdns,$slf4j)
-    Run "$javaBin\jar.exe" @('uf',"$stage\base.apk",'-C',"$stage\dex",'classes.dex')
+    Run "$tools\d8.bat" @('--release','--min-api','30','--lib',$androidJar,'--output',"$stage\dex","$stage\classes.jar",$jmdns,$slf4j,$qr)
+    # jar uses standard ZIP separators for nested license paths on Windows.
+    Copy-Item -LiteralPath "$PSScriptRoot\licenses" -Destination "$stage\assets" -Recurse
+    Copy-Item -LiteralPath "$PSScriptRoot\..\LICENSE" -Destination "$stage\assets\licenses\WiFiTrackpad-MIT.txt"
+    Run "$javaBin\jar.exe" @('uf',"$stage\base.apk",'-C',"$stage\dex",'classes.dex','-C',$stage,'assets/licenses')
     Run "$tools\zipalign.exe" @('-f','4',"$stage\base.apk","$stage\aligned.apk")
     if (!(Test-Path -LiteralPath $passFile) -and !(Test-Path -LiteralPath $keyFile)) {
         $bytes = New-Object byte[] 32

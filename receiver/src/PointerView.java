@@ -13,6 +13,8 @@ final class PointerView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path arrow = new Path();
     float x, y;
+    // HTTP workers read only this immutable snapshot, never the Android View coordinates.
+    volatile String position = "5000,5000";
 
     PointerView(Context context) {
         super(context);
@@ -52,6 +54,13 @@ final class PointerView extends View {
 
     float scale() { return Math.max(1f, Math.min(4f, Math.max(getWidth(), getHeight()) / 960f)); }
 
+    void center() {
+        x = getWidth() / 2f;
+        y = getHeight() / 2f;
+        clamp();
+        invalidate();
+    }
+
     void move(int dx, int dy) {
         x += dx * scale();
         y += dy * scale();
@@ -62,13 +71,17 @@ final class PointerView extends View {
     private void clamp() {
         x = Math.max(0, Math.min(getWidth() - 1, x));
         y = Math.max(0, Math.min(getHeight() - 1, y));
+        position = Math.round(x * 10000 / Math.max(1, getWidth() - 1)) + ","
+                + Math.round(y * 10000 / Math.max(1, getHeight() - 1));
     }
 
     @Override protected void onDraw(Canvas canvas) {
         canvas.save();
         canvas.translate(x, y);
         float scale = Math.max(0.8f, getResources().getDisplayMetrics().density);
-        canvas.scale(scale, scale);
+        // Keep the tip on the target, even on the last row or column of pixels.
+        canvas.scale(x + 27 * scale >= getWidth() ? -scale : scale,
+                y + 33 * scale >= getHeight() ? -scale : scale);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
         canvas.drawPath(arrow, paint);

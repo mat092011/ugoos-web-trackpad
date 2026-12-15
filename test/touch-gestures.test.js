@@ -72,3 +72,54 @@ test('cancel, lost capture, mode change and a second finger each release an acti
     assert.deepEqual(events, ['drag-start', 'drag-end']);
   }
 });
+
+test('a stationary hold fires once and never turns into a click, move or scroll on release', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [];
+  const pad = gestures(type => events.push(type), { longPress: true });
+  pad.down(point(1, 0, 0));
+  t.mock.timers.tick(599);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1000);
+  pad.move(point(1, 20, 10));
+  pad.up(point(1, 25, 10, 1600));
+  assert.deepEqual(events, ['long-press']);
+  for (const interrupt of [
+    () => pad.reset(), () => pad.lost(point(1, 0, 0)), () => pad.move(point(1, 15, 20)),
+    () => pad.down(point(2, 20, 20)), () => pad.setDragMode(true),
+  ]) {
+    pad.down(point(1, 0, 0));
+    interrupt();
+    t.mock.timers.tick(750);
+    pad.reset();
+  }
+  assert.deepEqual(events, ['long-press', 'move']);
+});
+
+test('the edge strip owns its gesture even after leaving the strip and does not tap', () => {
+  const events = [];
+  const pad = gestures((...args) => events.push(args), { longPress: true });
+  pad.down(point(4, 310, 4), true);
+  pad.up(point(4, 310, 4, 30));
+  pad.down(point(1, 329, 50), true);
+  pad.move(point(1, 319, 42));
+  pad.move(point(1, 120, 26));
+  pad.up(point(1, 100, 54));
+  pad.down(point(3, 10, 10));
+  pad.up(point(3, 10, 10, 20));
+  assert.deepEqual(events, [['scroll', 0, -24], ['scroll', 0, 28], ['tap', 0, 0]]);
+  assert.equal(pad.active, false);
+});
+
+test('tap lock leaves movement and explicit drags enabled', () => {
+  const events = [];
+  const pad = gestures(type => events.push(type), { tap: false });
+  pad.down(point(1, 5, 6));
+  pad.up(point(1, 5, 7, 100));
+  pad.down(point(2, 10, 10));
+  pad.up(point(2, 20, 10, 120));
+  pad.setDragMode(true);
+  pad.down(point(3, 10, 10), true);
+  pad.up(point(3, 28, 12, 100));
+  assert.deepEqual(events, ['move', 'drag-start', 'drag-move', 'drag-end']);
+});
