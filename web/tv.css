@@ -1,0 +1,15 @@
+.tv { padding-block: 4vh; max-width: 1280px; font-size: clamp(16px, 1.8vw, 26px); }
+.tv h1 { font-size: 2.2em; }
+.tv p { max-width: 80ch; margin: .7em 0 1em; line-height: 1.4; }
+.targets { display: flex; gap: 5vw; }
+.targets button { flex: 1; min-height: 3.2em; font-size: 1em; }
+.targets button:hover { background: #345f43; }
+.tv dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6em; margin: 1em 0; }
+.tv dt { color: var(--muted); font-size: .8em; }
+.tv dd { margin: .2em 0 0; font-weight: 650; }
+#scroll-list { overflow-y: auto; height: 24vh; min-height: 4em; border: 1px solid var(--line); background: #fbfbf6; border-radius: 6px; }
+#scroll-list div { padding: .5em 1em; border-bottom: 1px solid var(--line); }
+#scroll-list:focus-visible { outline: 3px solid #628548; }
+@media (max-width: 640px) {
+  .tv dl { grid-template-columns: repeat(2, 1fr); }
+}

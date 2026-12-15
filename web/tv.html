@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UGOOS input check</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/tv.css">
+  <script src="/tv.js" defer></script>
+</head>
+<body>
+  <main class="shell tv">
+    <h1>TV input check</h1>
+    <p>Move the TV’s cursor over both targets without pressing a button. Aim at each target and click once. Then scroll down and back up inside the list.</p>
+    <div class="targets">
+      <button type="button" id="a">Target A · 0</button>
+      <button type="button" id="b">Target B · 0</button>
+    </div>
+    <dl>
+      <div><dt>Mouse hover</dt><dd id="hover">Waiting</dd></div>
+      <div><dt>Last activation</dt><dd id="activation">Waiting</dd></div>
+      <div><dt>Wheel events</dt><dd id="wheel">Down 0 · Up 0</dd></div>
+      <div><dt>List position</dt><dd id="position">0 px</dd></div>
+    </dl>
+    <div id="scroll-list" tabindex="0" role="region" aria-label="Scroll test list"></div>
+    <p>Check cursor visibility by eye on the TV. Reload the page to clear the counters for the next input method.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,40 @@
+.intro { flex-direction: row; align-items: center; margin: clamp(16px, 4vw, 42px) 0 8px; }
+.intro h1 { font-size: clamp(32px, 5.5vw, 62px); }
+#instructions { margin-bottom: 15px; color: var(--muted); line-height: 1.4; }
+.controls { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr); gap: 16px; }
+.touch-column { display: flex; flex-direction: column; gap: 12px; }
+#pad { height: clamp(175px, 38vh, 420px); height: clamp(175px, 38svh, 420px); margin: 0; }
+#drag, #remote button { background: #fbfbf6; color: #233e2b; border-color: #aeb9ab; touch-action: manipulation; }
+#drag[aria-pressed="true"], #remote [data-action="ok"] { background: #233e2b; color: #fff; }
+#pad.drag-mode { outline: 3px solid #7b974d; outline-offset: -3px; }
+#feed { min-width: 0; margin: 0; padding: 0; border: 0; }
+#feed legend { margin-bottom: 6px; padding: 0; font-size: 15px; font-weight: 650; }
+.feed-buttons { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+.feed-buttons button { min-height: 88px; padding: 0 8px; background: #fbfbf6; color: #233e2b; font-size: clamp(18px, 3vw, 24px); touch-action: manipulation; }
+#next-video { background: #cde99c; font-size: clamp(21px, 3vw, 30px); }
+#save-photo { margin-top: 6px; background: transparent; border-color: var(--line); color: #233e2b; touch-action: manipulation; }
+#remote { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+#remote legend { padding: 0 6px; font-size: 15px; font-weight: 650; }
+.remote-row, .volume { display: flex; align-items: center; gap: 8px; }
+.remote-row button, .volume button { flex: 1; }
+.dpad { display: grid; grid-template-columns: repeat(3, minmax(44px, 64px)); justify-content: center; gap: 5px; margin: 12px 0; }
+.dpad button { padding: 0; font-size: 22px; }
+.dpad [data-action="up"], .dpad [data-action="down"] { grid-column: 2; }
+.dpad [data-action="left"] { grid-column: 1; }
+.volume { text-align: center; }
+.volume button { font-size: 22px; }
+.volume span { font-size: 14px; }
+.controls button:active:enabled { filter: brightness(.87); }
+#message { min-height: 2em; margin: 12px 0; color: var(--muted); }
+@media (max-width: 680px) {
+  .controls { grid-template-columns: minmax(0, 1fr); }
+  #pad { height: clamp(175px, 33svh, 350px); }
+  #remote { align-self: start; }
+  .remote-grid { display: grid; grid-template-columns: minmax(140px, 1.15fr) minmax(0, 1fr); align-items: center; gap: 6px 12px; }
+  .dpad { grid-column: 1; grid-row: 1 / 3; margin: 0; }
+  .remote-row, .volume { grid-column: 2; }
+  .remote-row { grid-row: 1; }
+  .remote-row button, .volume button { padding: 0 4px; }
+  .volume { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .volume span { grid-column: 1 / -1; grid-row: 1; }
+}
